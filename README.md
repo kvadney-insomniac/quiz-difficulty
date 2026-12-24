@@ -139,13 +139,36 @@ opinion, which is the point.
 Both helpers always end with a ring containing everything, so a chain can never
 run dry while candidates still exist.
 
+## When two options mean the same thing
+
+Different strings can still be one choice. In a vocabulary quiz "all" and
+"everything" may both be right, and a word in two spellings is one word. Say
+what a candidate counts as, and no two options will share it, with each other
+or with the answer:
+
+```ts
+buildOptions({ answer, seed, tiers, distinctBy: (id) => [cards[id].meaning, cards[id].sound] });
+```
+
+The tiers still never invert.
+
+## In a page without a bundler
+
+`dist/index.global.js` is the same library as one script. It sets
+`QuizDifficulty`:
+
+```html
+<script src="index.global.js"></script>
+<script>QuizDifficulty.buildOptions({ /* ... */ })</script>
+```
+
 ## API
 
 | | |
 |---|---|
-| `buildOptions({ answer, seed, tiers })` | Wrong options per tier, plus `borrowed` |
+| `buildOptions({ answer, seed, tiers, distinctBy? })` | Wrong options per tier, plus `borrowed` |
 | `optionsFor(sets, tier, answer, seed)` | Full option list, answer included, stably shuffled |
-| `pickAcrossRings(rings, answer, n, seed, seedForRing?)` | Take from the tightest ring first, widening only for a shortfall |
+| `pickAcrossRings(rings, answer, n, seed, seedForRing?, distinctBy?)` | Take from the tightest ring first, widening only for a shortfall |
 | `layeredPool(rings, answer, n)` | First ring that can supply `n`, else the widest seen |
 | `ringsWithin(items, label, distance, radii)` | Rings tightening inward |
 | `ringsBeyond(items, label, distance, radii)` | Rings widening outward |

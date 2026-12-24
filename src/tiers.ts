@@ -10,7 +10,7 @@
  * So tiers are declared as an ordered list, easiest first, and `buildOptions`
  * will not return a set that breaks that order.
  */
-import { pickAcrossRings, type Ring, type RingSeed } from './pools.js';
+import { pickAcrossRings, takenBy, type DistinctBy, type Ring, type RingSeed } from './pools.js';
 import { pickDistractors, seededShuffle } from './rng.js';
 
 export interface Tier {
@@ -42,6 +42,11 @@ export interface BuildOptions {
    * `RingSeed` in ./pools. Leave unset for new banks.
    */
   seedForRing?: RingSeed;
+  /**
+   * What else makes two options the same choice: a shared meaning, spelling or
+   * sound. See `DistinctBy` in ./pools. The order of the tiers holds with it.
+   */
+  distinctBy?: DistinctBy;
 }
 
 export interface OptionSets {
@@ -73,7 +78,7 @@ export interface OptionSets {
  * this library exists to prevent. A tier that falls short borrows from the
  * pooled candidates of every tier rather than shipping a short card.
  */
-export function buildOptions({ answer, seed, tiers, seedForRing }: BuildOptions): OptionSets {
+export function buildOptions({ answer, seed, tiers, seedForRing, distinctBy }: BuildOptions): OptionSets {
   const distractors: Record<string, string[]> = {};
   const borrowed: string[] = [];
   const everything: string[] = [];
@@ -88,6 +93,7 @@ export function buildOptions({ answer, seed, tiers, seedForRing }: BuildOptions)
       tier.wrongOptions,
       `${seed}:${tier.name}`,
       seedForRing,
+      distinctBy,
     );
     for (const ring of tier.rings) everything.push(...ring());
   }
@@ -100,20 +106,37 @@ export function buildOptions({ answer, seed, tiers, seedForRing }: BuildOptions)
   // *length* is used below to decide what a tier can be asked for, so counting
   // the same candidate once per ring that contains it overstates the supply and
   // flags tiers as having borrowed when nothing was added.
+  const unique = (list: readonly string[], start: readonly string[] = []): string[] => {
+    const taken = takenBy(answer, distinctBy);
+    const out: string[] = [];
+    for (const c of [...start, ...list]) {
+      if (!taken.free(c)) continue;
+      taken.take(c);
+      out.push(c);
+    }
+    return out;
+  };
   const supply = [...new Set(everything)].filter((s) => s && s !== answer);
+  const most = unique(supply).length;
 
   // Enforce the order. Walking easiest to hardest, each tier must offer at
   // least as many options as the one before it.
-  let floor = 0;
+  let floor: string[] = [];
   for (const tier of tiers) {
     const current = distractors[tier.name] as string[];
-    const want = Math.max(floor, Math.min(tier.wrongOptions, supply.length));
+    const want = Math.max(floor.length, Math.min(tier.wrongOptions, most));
     if (current.length < want) {
-      const topUp = pickDistractors(supply, answer, want, `${seed}:${tier.name}:borrow`);
-      distractors[tier.name] = [...new Set([...current, ...topUp])].slice(0, want);
+      const pool = distinctBy ? supply.length : want;
+      const topUp = pickDistractors(supply, answer, pool, `${seed}:${tier.name}:borrow`);
+      let filled = unique(topUp, current).slice(0, want);
+      // With `distinctBy`, a few options can block many. The easier tier's own
+      // set is then the one known to be long enough.
+      if (filled.length < floor.length) filled = floor.slice();
+      distractors[tier.name] = filled;
       borrowed.push(tier.name);
     }
-    floor = Math.max(floor, (distractors[tier.name] as string[]).length);
+    const now = distractors[tier.name] as string[];
+    if (now.length > floor.length) floor = now;
   }
 
   return { distractors, borrowed };
