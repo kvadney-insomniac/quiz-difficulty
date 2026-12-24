@@ -31,6 +31,37 @@ export type Ring = () => readonly string[];
  */
 export type RingSeed = (seed: string, ringIndex: number) => string;
 
+/**
+ * What a candidate counts as, when that is more than its own text.
+ *
+ * Two different strings can still be the same choice to the person answering:
+ * "all" and "everything" as meanings of one word, a word in two spellings, two
+ * cards of a deck with the same back. Offered side by side they make one
+ * question with two right answers, or one wrong option shown twice. Return
+ * every key a candidate should be unique on (its meaning, its spelling, its
+ * sound); a candidate that shares any key with the answer, or with an option
+ * already chosen, is passed over.
+ */
+export type DistinctBy = (candidate: string) => string | readonly string[];
+
+/** Tracks what has been taken, by text and by every `DistinctBy` key. */
+export function takenBy(answer: string, distinctBy?: DistinctBy) {
+  const texts = new Set<string>();
+  const keys = new Set<string>();
+  const keysOf = (c: string): readonly string[] => {
+    if (!distinctBy) return [];
+    const k = distinctBy(c);
+    return typeof k === 'string' ? [k] : k;
+  };
+  const free = (c: string) => !!c && !texts.has(c) && !keysOf(c).some((k) => keys.has(k));
+  const take = (c: string) => {
+    texts.add(c);
+    for (const k of keysOf(c)) keys.add(k);
+  };
+  take(answer);
+  return { free, take };
+}
+
 /** Derived per ring, so appending a ring cannot reshuffle the ones before it. */
 export const defaultRingSeed: RingSeed = (seed, i) => `${seed}:ring${i}`;
 
@@ -59,17 +90,20 @@ export function pickAcrossRings(
   n: number,
   seed: string,
   seedForRing: RingSeed = defaultRingSeed,
+  distinctBy?: DistinctBy,
 ): string[] {
   const chosen: string[] = [];
-  const seen = new Set<string>([answer]);
+  const taken = takenBy(answer, distinctBy);
 
   for (let i = 0; i < chain.length && chosen.length < n; i++) {
     const build = chain[i] as Ring;
-    const pool = [...new Set(build())].filter((s) => s && !seen.has(s));
+    const pool = [...new Set(build())].filter(taken.free);
     for (const candidate of seededShuffle(pool, seedForRing(seed, i))) {
       if (chosen.length >= n) break;
+      // Asked again here: with `distinctBy`, taking one can rule out the next.
+      if (!taken.free(candidate)) continue;
       chosen.push(candidate);
-      seen.add(candidate);
+      taken.take(candidate);
     }
   }
 

@@ -7,6 +7,7 @@ export {
   defaultRingSeed,
   type Ring,
   type RingSeed,
+  type DistinctBy,
 } from './pools.js';
 export {
   buildOptions,
